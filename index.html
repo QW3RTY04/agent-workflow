@@ -95,11 +95,11 @@ iframe{min-height:0}
   <div class="zoom-tools" role="group" aria-label="Diagram zoom"><button id="zoom-out" aria-label="Zoom out">−</button><output id="zoom-level" aria-label="Zoom level">100%</output><button id="zoom-in" aria-label="Zoom in">+</button><button id="zoom-fit">Fit</button><button id="zoom-reset" hidden>Reset</button></div>
   <div class="extra-pan" id="extra-pan" role="group" aria-label="Secondary chart pan" hidden><button id="pan-before" type="button"></button><button id="pan-after" type="button"></button></div>
   <span class="diagram-help" id="diagram-controls-help">Scroll to pan · Ctrl + scroll to zoom · drag background to pan</span>
-  <span class="legend-key"><i class="dot"></i>Running · ◷ Waiting · ✓ Completed · <b class="rework-key">↶</b> Rework</span>
+  <span class="legend-key"><i class="dot"></i>Running · ◷ Waiting · ✓ Done · <span style="color:#ffaeb6">! Failed</span> · <b class="rework-key">↶</b> Rework</span>
   <span id="error" role="alert"></span>
 </div>
 <iframe id="diagram" title="Interactive Agent workflow" src="/diagram?embed=1&theme=dark"></iframe></section>
-<aside id="agent-panel"><div class="inspector-head"><div class="topline"><h2 id="selected" aria-live="polite">All agents</h2><button id="clear" type="button" aria-controls="agents" hidden disabled>Show all</button></div><p class="muted" style="font-size:12px">Actual local records. Idle work stays idle; no simulated activity.</p><div class="controls"><label for="step">Inspect step</label><select id="step"><option value="">All steps</option></select></div></div><div id="agents" aria-live="off"></div><div class="help"><strong>Next action</strong><p>Agent-reported intention appears when supplied. Otherwise, the workflow successor is shown as a suggestion, not a prediction.</p><p>Thinking summaries can arrive in batches. A quiet agent may still be working.</p></div></aside></main>
+<aside id="agent-panel"><div class="inspector-head"><div class="topline"><h2 id="selected" aria-live="polite">All agents</h2><button id="clear" type="button" aria-controls="agents" hidden disabled>Show all</button></div><p class="muted" style="font-size:12px">Actual local records. Idle work stays idle; no simulated activity.</p><div class="controls"><label for="step">Inspect step</label><select id="step"><option value="">All steps</option></select></div></div><div id="agents" aria-live="off"></div></aside></main>
 <footer>Read-only local monitor · Refreshes every 2 seconds while visible · No model calls or workflow execution</footer>
 <script>
 if (matchMedia("(max-width:900px)").matches) document.querySelector(".agent-key-section").open=false;
@@ -108,10 +108,24 @@ let successors={};
 function element(tag,text,cls){const e=document.createElement(tag);if(text!==undefined)e.textContent=text;if(cls)e.className=cls;return e}
 function title(id){return state?.nodes.find(n=>n.id===id)?.label||id||'Unassigned'}
 const colors=['#61dec0','#e9bb73','#a6b9ff','#e6a0c5','#b8d876','#80cdea'];
-function assigned(id){return state.agents.filter(a=>a.node===id||a.steps?.[id]).map(a=>a.node===id?a:{...a,...a.steps[id],node:id,historical:true})}
-const panel=document.querySelector('#agent-panel'), clearInspector=document.querySelector('#clear');
-const activityLine=a=>String(a?.current||'').replace(/\s+/g,' ').trim();
-const activityOf=(a,status=a?.status)=>activityLine(a)||({completed:'Completed. No activity reported.',waiting:'Waiting. No activity reported.',failed:'Failed. No details reported.',stopped:'Stopped. No details reported.'}[status]||'No activity reported yet.');
+function assigned(id){
+  return state.agents.flatMap(a=>{
+    if(a.node===id)return [a];
+    const recorded=a.steps?.[id];
+    if(!recorded)return [];
+    // Never mix the agent's latest message, error, or tool log into a prior step.
+    return [{id:a.id,name:a.name,model:a.model,effort:a.effort,...recorded,node:id,historical:true}];
+  });
+}
+const panel=document.querySelector('#agent-panel'),clearInspector=document.querySelector('#clear');
+function activityOf(a){
+  const report=String(a?.current||'').replace(/\s+/g,' ').trim();
+  if(!healthy)return report?'Last report: '+report:'No recent activity available.';
+  if(report)return report;
+  if(a.historical)return 'No activity recorded for this step.';
+  return {completed:'Completed. No activity reported.',waiting:'Waiting. No activity reported.',
+          failed:'Failed. No details reported.',stopped:'Stopped. No details reported.'}[a.status]||'No activity reported yet.';
+}
 function currentAgents(id){
   const order=['running','failed','waiting','stopped','completed','idle'];
   const rank=a=>{const position=order.indexOf(a.status);return position<0?order.length:position;};
@@ -178,7 +192,7 @@ function decorate(){
     document.querySelector('#layout-control').hidden=!modern;
     document.querySelector('#zoom-reset').hidden=!modern;
     document.querySelector('#diagram-controls-help').textContent=modern
-      ? 'Scroll to pan · Shift + scroll across · Ctrl + scroll to zoom'
+      ? 'Scroll to pan · Shift across · Ctrl + scroll to zoom'
       : 'Ctrl + scroll to zoom · drag background to pan';
     camera?.setOrientation?.(direction);
     frame.contentWindow.addEventListener('workflow-camera-change',showZoom);
@@ -270,7 +284,7 @@ function fitLines(value,width,size,maxLines=1,weight=400){
   if(line)lines.push(line);
   return lines;
 }
-const stateLabels={running:['Running','#74efca'],completed:['Done','#92d8bd'],waiting:['Waiting','#f0cb86'],failed:['Failed','#ffaeb6'],stopped:['Stopped','#c5b3df'],idle:['Idle','#a9bad0'],unknown:['Stale','#f0cb86']};
+const stateLabels={running:['Running','#74efca'],completed:['Done','#92d8bd'],waiting:['Waiting','#f0cb86'],failed:['Failed','#ffaeb6'],stopped:['Stopped','#c5b3df'],idle:['Idle','#a9bad0'],visited:['Past','#a9bad0'],unknown:['Stale','#f0cb86']};
 function annotateNode(n,agents){
   if(n.tagName.toLowerCase()!=='g'||!n.id?.startsWith('node-'))return;
   const rect=n.querySelector('rect');if(!rect)return;
@@ -339,10 +353,36 @@ function render(){
     decorate();
     return;
   }
-for(const a of agents){const card=element('article',undefined,'agent '+(healthy?a.status:'')),top=element('div',undefined,'topline');top.append(element('strong',a.name),element('span',healthy?a.status:'connection lost','status'));card.append(top,element('div',`${a.model} · effort: ${a.effort}`,'meta'),element('div',`${title(a.node)} · ${a.historical?'Recorded at this step':a.mapping}`,'muted'));
-card.append(element('h3','Current activity'),element('div',a.current||'No progress update reported.','text'));card.append(element('h3','Thinking summary'),element('div',a.summary||'No readable summary available for this turn.','text summary'));
-const next=a.next||(successors[a.node]?title(successors[a.node]):'Not reported');card.append(element('h3','Next action'),element('div',next,'text next'),element('small',a.next?a.nextSource:(successors[a.node]?'Workflow suggestion · not an agent commitment':'Not reported')));
-if(a.updated)card.append(element('p','Last activity: '+new Date(a.updated).toLocaleString(),'meta'));if(a.error)card.append(element('p','Record unavailable: '+a.error));const details=element('details'),sum=element('summary','Recent updates & tool names');details.append(sum);for(const ev of [...a.activity].reverse()){const box=element('div',undefined,'event');box.append(element('strong',ev.kind+' · '+new Date(ev.at).toLocaleTimeString()),element('div',ev.text));details.append(box)}card.append(details);list.append(card)}decorate()}
+  for(const a of agents){
+    const card=element('article',undefined,'agent '+(healthy?a.status:'')),top=element('div',undefined,'topline');
+    const status=stateLabels[a.status]?.[0]||a.status;
+    top.append(element('strong',a.name),element('span',healthy?status:'Stale','status'));
+    card.append(top,element('div',a.model+' · '+a.effort+' effort','meta'));
+    const heading=!healthy?'Last reported activity':a.historical?'Recorded at this step':
+      ({completed:'Completed work',failed:'What failed',waiting:'Waiting for'})[a.status]||'Current activity';
+    card.append(element('h3',heading),element('div',activityOf(a),'text current-activity'));
+    if(a.error)card.append(element('p','Record unavailable: '+a.error));
+    if(a.summary?.trim())card.append(element('h3','Step note'),element('div',a.summary,'text summary'));
+    if(!a.historical&&healthy&&a.next){
+      card.append(element('h3','Next action'),element('div',a.next,'text next'));
+    }else if(!a.historical&&healthy&&successors[a.node]){
+      card.append(element('h3','Next step in the chart'),element('div',title(successors[a.node]),'text next'));
+    }
+    if(a.updated)card.append(element('p','Last recorded update: '+new Date(a.updated).toLocaleString(),'meta'));
+    if(a.activity?.length){
+      const details=element('details');
+      details.append(element('summary','Recent updates'));
+      for(const ev of [...a.activity].reverse()){
+        const box=element('div',undefined,'event');
+        box.append(element('strong',ev.kind+' · '+new Date(ev.at).toLocaleTimeString()),element('div',ev.text));
+        details.append(box);
+      }
+      card.append(details);
+    }
+    list.append(card);
+  }
+  decorate();
+}
 async function poll(){if(document.hidden)return;try{const r=await fetch('/api/state');if(!r.ok)throw Error('HTTP '+r.status);const body=await r.text(),wasHealthy=healthy;healthy=true;document.querySelector('#connection').textContent='● Connected';const value=JSON.parse(body);document.querySelector('#error').textContent=value.error||'';if(value.error){healthy=false;document.querySelector('#connection').textContent='Read error';render();return}if(body!==lastBody||!wasHealthy){const revised=state&&state.revision!==value.revision;state=value;lastBody=body;if(revised){select.replaceChildren(element('option','All steps'));select.options[0].value='';if(!state.nodes.some(n=>n.id===selected))selected='';frame.src=frame.src.split('&revision=')[0]+'&revision='+state.revision;}if(state.edges){successors={};for(const edge of state.edges){if(!edge.rework&&!edge.role&&!successors[edge.from])successors[edge.from]=edge.to}}document.querySelector('#title').textContent=state.title+' · '+state.agents.length+' agents';if(select.options.length===1)for(const n of state.nodes){const option=element('option',n.label);option.value=n.id;select.append(option)}select.value=selected;render()}}catch(e){healthy=false;document.querySelector('#connection').textContent='Disconnected';document.querySelector('#error').textContent='Monitor unavailable; displayed records may be stale.';render()}}
 panelToggle.onclick=()=>showPanel(panelToggle.getAttribute('aria-expanded')!=='true');
 select.addEventListener('change',()=>choose(select.value));
