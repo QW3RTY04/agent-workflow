@@ -8,9 +8,7 @@ import re
 
 MAX_NODES = 60
 NODE_WIDTH = 240
-NODE_HEIGHT = 126
-H_GAP = 100
-V_GAP = 54
+NODE_HEIGHT = 96
 
 
 def validate(spec):
@@ -78,11 +76,9 @@ def _text(value):
     return str(value)
 
 
-def render(spec):
-    """Return a standalone HTML document containing a pan/zoom SVG graph."""
-    validate(spec)
-    nodes, edges = spec.get("nodes", []), spec.get("edges", [])
-    by_id = {node["id"]: node for node in nodes}
+
+def _layers(nodes, edges):
+    """Stable longest-prerequisite ranks; rework never changes rank."""
     deps = defaultdict(list)
     indegree = {node["id"]: 0 for node in nodes}
     for edge in edges:
@@ -98,58 +94,352 @@ def render(spec):
             indegree[target] -= 1
             if indegree[target] == 0:
                 queue.append(target)
-    # Stable ordering within columns is based on input order.
-    columns = defaultdict(list)
+    layers = defaultdict(list)
     for node in nodes:
-        columns[rank.get(node["id"], 0)].append(node["id"])
-    max_rows = max((len(col) for col in columns.values()), default=1)
-    max_rank = max(columns, default=0)
-    pad = 54
-    width = pad * 2 + (max_rank + 1) * NODE_WIDTH + max_rank * H_GAP
-    height = pad * 2 + max_rows * NODE_HEIGHT + (max_rows - 1) * V_GAP
+        layers[rank[node["id"]]].append(node["id"])
+    return layers, rank
+
+
+def _layout(layers, vertical):
+    pad = 40
+    count = max(map(len, layers.values()))
+    ranks = len(layers)
+    cols, rows = (count, ranks) if vertical else (ranks, count)
+    x_gap, y_gap = (40, 55) if vertical else (76, 38)
+    width = pad * 2 + cols * NODE_WIDTH + (cols - 1) * x_gap
+    height = pad * 2 + rows * NODE_HEIGHT + (rows - 1) * y_gap
     positions = {}
-    for col_rank, col in columns.items():
-        for row, node_id in enumerate(col):
-            positions[node_id] = (pad + col_rank * (NODE_WIDTH + H_GAP), pad + row * (NODE_HEIGHT + V_GAP))
+    for rank, layer in layers.items():
+        outer = (count - len(layer)) / 2
+        for slot, node_id in enumerate(layer):
+            col, row = (slot + outer, rank) if vertical else (rank, slot + outer)
+            positions[node_id] = (pad + col * (NODE_WIDTH + x_gap), pad + row * (NODE_HEIGHT + y_gap))
+    return width, height, positions
+
+
+def _path(source, target, vertical, rail=None, start_offset=0, end_offset=0, gap=0):
+    x1, y1 = source
+    x2, y2 = target
+    if vertical:
+        sx, sy = x1 + NODE_WIDTH / 2 + start_offset, y1 + NODE_HEIGHT
+        tx, ty = x2 + NODE_WIDTH / 2 + end_offset, y2 - gap
+        if rail is not None:
+            if not gap:
+                return f"M {sx} {sy} V {sy + 14} H {rail} V {ty - 14} H {tx} V {ty}"
+            return _rounded([(sx, sy), (sx, sy + 18), (rail, sy + 18), (rail, ty - 12), (tx, ty - 12), (tx, ty)])
+        bend = (sy + ty) / 2
+        return f"M {sx} {sy} C {sx} {bend}, {tx} {bend}, {tx} {ty}"
+    sx, sy = x1 + NODE_WIDTH, y1 + NODE_HEIGHT / 2 + start_offset
+    tx, ty = x2 - gap, y2 + NODE_HEIGHT / 2 + end_offset
+    if rail is not None:
+        if not gap:
+            return f"M {sx} {sy} H {sx + 14} V {rail} H {tx - 14} V {ty} H {tx}"
+        return _rounded([(sx, sy), (sx + 18, sy), (sx + 18, rail), (tx - 12, rail), (tx - 12, ty), (tx, ty)])
+    bend = (sx + tx) / 2
+    return f"M {sx} {sy} C {bend} {sy}, {bend} {ty}, {tx} {ty}"
+
+
+def _rounded(points):
+    """Give orthogonal return rails small rounded bends."""
+    def nearer(here, other, radius):
+        dx, dy = other[0] - here[0], other[1] - here[1]
+        length = abs(dx) + abs(dy)
+        step = min(radius, length / 2) / length if length else 0
+        return here[0] + dx * step, here[1] + dy * step
+
+    path = [f"M {points[0][0]} {points[0][1]}"]
+    for before, point, after in zip(points, points[1:], points[2:]):
+        incoming, outgoing = nearer(point, before, 7), nearer(point, after, 7)
+        path.append(f"L {incoming[0]} {incoming[1]} Q {point[0]} {point[1]} {outgoing[0]} {outgoing[1]}")
+    path.append(f"L {points[-1][0]} {points[-1][1]}")
+    return " ".join(path)
+
+
+def _port_offsets(edges, positions, vertical):
+    """Spread shared connector endpoints in the order of the opposite cards."""
+    sources, targets = defaultdict(list), defaultdict(list)
+    axis = 0 if vertical else 1
+    for i, edge in enumerate(edges):
+        sources[edge["from"]].append((positions[edge["to"]][axis], i))
+        targets[edge["to"]].append((positions[edge["from"]][axis], i))
+    out, enter = {}, {}
+    for groups, result in ((sources, out), (targets, enter)):
+        for neighbors in groups.values():
+            count = len(neighbors)
+            spread = min(15, ((NODE_WIDTH if vertical else NODE_HEIGHT) - 40) / max(1, count - 1))
+            for n, (_, i) in enumerate(sorted(neighbors)):
+                result[i] = (n - (count - 1) / 2) * spread
+    return out, enter
+
+
+def render(spec):
+    """Return a standalone HTML graph, with two layouts and a native scroll camera."""
+    validate(spec)
+    nodes, edges = spec["nodes"], spec.get("edges", [])
+    layers, ranks = _layers(nodes, edges)
+    vw, vh, vertical = _layout(layers, True)
+    hw, hh, horizontal = _layout(layers, False)
 
     def e(value):
         return escape(_text(value), quote=True)
 
     parts = []
-    for edge in edges:
-        x1, y1 = positions[edge["from"]]
-        x2, y2 = positions[edge["to"]]
-        sx, sy = x1 + NODE_WIDTH, y1 + NODE_HEIGHT / 2
-        tx, ty = x2, y2 + NODE_HEIGHT / 2
-        if edge.get("rework", False):
-            path = f"M {sx} {sy} C {sx + 40} {sy - 70}, {tx - 40} {ty - 70}, {tx} {ty}"
-            style = 'stroke="#e8b765" stroke-dasharray="7 6"'
-        else:
-            bend = (sx + tx) / 2
-            path = f"M {sx} {sy} C {bend} {sy}, {bend} {ty}, {tx} {ty}"
-            style = 'stroke="#526782"'
-        parts.append(f'<path d="{path}" fill="none" {style} stroke-width="2" marker-end="url(#arrow)"/>')
+    v_start, v_end = _port_offsets(edges, vertical, True)
+    h_start, h_end = _port_offsets(edges, horizontal, False)
+    for index, edge in enumerate(edges):
+        fr, to = edge["from"], edge["to"]
+        rework = edge.get("rework", False)
+        offset = 16 + (index % 5) * 5
+        long = ranks[to] - ranks[fr] > 1
+        left = (vertical[fr][0] + vertical[to][0] + NODE_WIDTH) / 2 <= vw / 2
+        v_rail, h_rail = ((offset, offset) if left else (vw - offset, hh - offset)) if (rework or long) else (None, None)
+        v_path = _path(vertical[fr], vertical[to], True, v_rail, v_start[index], v_end[index], 5)
+        h_path = _path(horizontal[fr], horizontal[to], False, h_rail, h_start[index], h_end[index], 5)
+        kind = "rework" if rework else "dependency"
+        parts.append(f'<path d="{v_path}" data-horizontal="{h_path}" data-vertical="{v_path}" '
+                     f'data-from="{e(fr)}" data-to="{e(to)}" class="edge {kind}" marker-end="url(#{kind}-arrow)"/>')
     for node in nodes:
         node_id = node["id"]
-        x, y = positions[node_id]
+        x, y = vertical[node_id]
+        hx, hy = horizontal[node_id]
         label = _text(node.get("label", node_id))
-        context_parts = []
-        for key in ("lane", "human_step", "output", "checks"):
-            value = node.get(key)
-            if value not in (None, "", [], {}):
-                context_parts.append(f"{key.replace('_', ' ')}: {_text(value)}")
-        context = " · ".join(context_parts)
+        context = " · ".join(
+            f"{key.replace('_', ' ')}: {_text(node[key])}"
+            for key in ("lane", "human_step", "output", "checks")
+            if node.get(key) not in (None, "", [], {})
+        )
         parts.append(
-            f'<g id="node-{e(node_id)}" data-node-id="{e(node_id)}" data-node-label="{e(label)}" data-detail="{e(context)}">'
-            f'<rect x="{x}" y="{y}" width="{NODE_WIDTH}" height="{NODE_HEIGHT}" rx="12" fill="#142033" stroke="#526782" stroke-width="2"/>'
-            f'<text data-node-label="{e(label)}" x="{x + NODE_WIDTH/2}" y="{y + 32}" text-anchor="middle" fill="#edf4ff" font-family="system-ui,sans-serif" font-size="16" font-weight="650">{e(label)}</text>'
-            f'<text data-detail="context" x="{x + 16}" y="{y + 58}" fill="#aabbd1" font-family="system-ui,sans-serif" font-size="12">{e(context)}</text>'
+            f'<g id="node-{e(node_id)}" data-node-id="{e(node_id)}" data-node-label="{e(label)}" data-detail="{e(context)}" '
+            f'data-vertical="translate({x} {y})" data-horizontal="translate({hx} {hy})" transform="translate({x} {y})">'
+            f'<title>{e(label)}</title>'
+            f'<rect x="0" y="0" width="{NODE_WIDTH}" height="{NODE_HEIGHT}" rx="12"/>'
+            f'<text data-node-label="{e(label)}" x="{NODE_WIDTH/2}" y="44" text-anchor="middle" fill="#edf4ff" font-size="16" font-weight="650">{e(label)}</text>'
+            f'<text data-detail="context" x="16" y="66" fill="#aabbd1" font-size="12">{e(context)}</text>'
             '</g>'
         )
     title = e(spec.get("title", "Workflow task diagram"))
-    svg = f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width} {height}" role="img" aria-label="{title}" style="width:100%;height:100%;touch-action:none">
-<defs><pattern id="dots" width="24" height="24" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r="1" fill="#263449"/></pattern><marker id="arrow" markerWidth="9" markerHeight="7" refX="8" refY="3.5" orient="auto"><path d="M0 0L9 3.5L0 7Z" fill="#71849e"/></marker></defs>
-<rect width="100%" height="100%" fill="#0a101d"/><rect width="100%" height="100%" fill="url(#dots)"/><g id="viewport">{''.join(parts)}</g></svg>'''
-    return f'''<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{title}</title>
-<style>html,body{{width:100%;height:100%;margin:0;background:#0a101d;color:#e6edf5;font:14px system-ui,sans-serif;overflow:hidden}}.diagram-container{{width:100%;height:100%;overflow:hidden}}.diagram-container svg{{display:block}}</style></head><body><div class="diagram-container">{svg}</div>
-<script>(function(){{const svg=document.querySelector('svg'),view=document.getElementById('viewport');let scale=1,x=0,y=0,drag=null;function apply(){{view.setAttribute('transform',`translate(${{x}} ${{y}}) scale(${{scale}})`);}}function state(){{return {{scale,x,y}}}}function zoom(factor){{scale=Math.max(.25,Math.min(4,scale*factor));apply();return state()}}function reset(){{scale=1;x=0;y=0;apply();return state()}}window.Archify=window.Archify||{{}};window.Archify.view={{zoomIn:()=>zoom(1.2),zoomOut:()=>zoom(1/1.2),reset,state}};svg.addEventListener('pointerdown',e=>{{if(e.target.closest('[data-node-id]'))return;drag={{x:e.clientX,y:e.clientY,ox:x,oy:y}};svg.setPointerCapture(e.pointerId);}});svg.addEventListener('pointermove',e=>{{if(!drag)return;x=drag.ox+(e.clientX-drag.x);y=drag.oy+(e.clientY-drag.y);apply();}});function end(){{drag=null}}svg.addEventListener('pointerup',end);svg.addEventListener('pointercancel',end);}})();</script></body></html>'''
+    svg = f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {vw} {vh}" role="group" aria-label="{title}"
+               data-vertical-size="{vw} {vh}" data-horizontal-size="{hw} {hh}">
+<defs>
+<marker id="dependency-arrow" markerUnits="userSpaceOnUse" viewBox="0 0 8 8" markerWidth="8" markerHeight="8" refX="8" refY="4" orient="auto"><path d="M0 0.5 L8 4 L0 7.5 Z" fill="#849eb8"/></marker>
+<marker id="focus-arrow" markerUnits="userSpaceOnUse" viewBox="0 0 8 8" markerWidth="8" markerHeight="8" refX="8" refY="4" orient="auto"><path d="M0 0.5 L8 4 L0 7.5 Z" fill="#82d7e7"/></marker>
+<marker id="rework-arrow" markerUnits="userSpaceOnUse" viewBox="0 0 8 8" markerWidth="8" markerHeight="8" refX="8" refY="4" orient="auto"><path d="M0 0.5 L8 4 L0 7.5 Z" fill="#dda962"/></marker>
+<clipPath id="node-copy"><rect x="12" y="4" width="{NODE_WIDTH - 24}" height="{NODE_HEIGHT - 8}" rx="4"/></clipPath>
+</defs>
+<g id="viewport">{''.join(parts)}</g></svg>'''
+    return f'''<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{title}</title>
+<style>{_STYLE}</style></head><body><div class="diagram-container" role="region" aria-label="Scrollable workflow chart" aria-describedby="diagram-help" tabindex="0"><div class="canvas">{svg}</div></div>
+<p id="diagram-help" hidden>Scroll or use arrow keys to pan. Plus and minus zoom, F fits the chart, and 0 resets it.</p>
+<script>{_CAMERA}</script></body></html>'''
+
+
+_STYLE = """
+:root{color-scheme:dark;background:#0a101d;color:#e6edf5;font:14px system-ui,sans-serif}
+body{margin:0}
+.diagram-container{position:absolute;inset:0;overflow:auto;overscroll-behavior:contain;touch-action:manipulation;outline-offset:-2px}
+/* Keep one visible native rail while both axes retain native scrolling. */
+.diagram-container::-webkit-scrollbar{width:12px;height:12px}
+.diagram-container[data-primary="vertical"]::-webkit-scrollbar:horizontal{height:0;display:none}
+.diagram-container[data-primary="horizontal"]::-webkit-scrollbar:vertical{width:0;display:none}
+.diagram-container::-webkit-scrollbar-track{background:#0a101d}
+.diagram-container::-webkit-scrollbar-thumb{background:#51647e;border:2px solid #0a101d;border-radius:8px}
+.diagram-container:focus-visible{outline:2px solid #4de0bb}
+.canvas{position:relative;overflow:hidden;background:radial-gradient(circle at 1px 1px,#22344b .85px,transparent 1.4px) 0 0 / 24px 24px}
+.canvas svg{position:absolute;display:block;user-select:none}
+.edge{fill:none;stroke:#7693ae;stroke-width:1.65;stroke-linejoin:round;stroke-linecap:round;pointer-events:none}
+.edge.rework{stroke:#dda962;stroke-width:1.6;stroke-dasharray:5 5}
+[data-node-id]>rect{fill:#142033;stroke:#647a97;stroke-width:2}
+[data-node-id]>text,[data-node-id]>.live-agent-label{clip-path:url(#node-copy)}
+[data-node-id]:focus-visible{outline:none}
+[data-node-id]:focus-visible>rect{stroke:#4de0bb!important;stroke-width:4px!important}
+.dragging,.dragging [data-node-id]{cursor:grabbing!important}
+"""
+
+
+_CAMERA = """
+(() => {
+  const scroll = document.querySelector('.diagram-container');
+  const canvas = document.querySelector('.canvas');
+  const svg = document.querySelector('svg');
+  const pieces = svg.querySelectorAll('[data-vertical][data-horizontal]');
+  let direction = 'vertical', mode = 'overview', scale = 1;
+  let width, height, left = 0, top = 0, measuredWidth, measuredHeight, drag = null;
+  const clamp = value => Math.max(0.008, Math.min(4, value));
+  function secondary() {
+    const horizontal = direction === 'vertical';
+    const position = horizontal ? scroll.scrollLeft : scroll.scrollTop;
+    const extent = horizontal ? scroll.clientWidth : scroll.clientHeight;
+    const limit = (horizontal ? scroll.scrollWidth : scroll.scrollHeight) - extent;
+    return {horizontal, before:position > 1, after:position < limit - 1, overflow:limit > 2};
+  }
+  const state = () => ({scale, direction, mode, x: scroll.scrollLeft, y: scroll.scrollTop, secondary:secondary()});
+  const notify = () => {
+    window.dispatchEvent(new CustomEvent('workflow-camera-change'));
+    return state();
+  };
+
+  function layout(at, point) {
+    // Size the native scroll area, not the iframe. Space for native scrollbars
+    // is measured after sizing, so classic and overlay bars both work.
+    measuredWidth = scroll.offsetWidth;
+    measuredHeight = scroll.offsetHeight;
+    const w = width * scale, h = height * scale;
+    canvas.style.width = Math.max(measuredWidth, w) + 'px';
+    canvas.style.height = Math.max(measuredHeight, h) + 'px';
+    // The first pass uses full dimensions so shrinking can remove stale bars.
+    // When either bar is needed, use the remaining client dimensions.
+    for (let pass = 0; pass < 2; pass++) {
+      canvas.style.width = Math.max(scroll.clientWidth, w) + 'px';
+      canvas.style.height = Math.max(scroll.clientHeight, h) + 'px';
+    }
+    left = Math.max(0, (scroll.clientWidth - w) / 2);
+    top = Math.max(0, (scroll.clientHeight - h) / 2);
+    Object.assign(svg.style, {left: left + 'px', top: top + 'px', width: w + 'px', height: h + 'px'});
+    if (at && point) {
+      scroll.scrollLeft = left + point.x * scale - at.x;
+      scroll.scrollTop = top + point.y * scale - at.y;
+    } else {
+      scroll.scrollLeft = direction === 'vertical' ? Math.max(0, (w - scroll.clientWidth) / 2) : 0;
+      scroll.scrollTop = direction === 'horizontal' ? Math.max(0, (h - scroll.clientHeight) / 2) : 0;
+    }
+  }
+
+  const center = () => ({x: scroll.clientWidth / 2, y: scroll.clientHeight / 2});
+  const graphPoint = point => ({
+    x: (scroll.scrollLeft + point.x - left) / scale,
+    y: (scroll.scrollTop + point.y - top) / scale
+  });
+
+  function overview() {
+    mode = 'overview';
+    const readableFit = (w, h) => Math.max(.78, Math.min(1, direction === 'vertical' ? w / width : h / height));
+    scale = readableFit(scroll.offsetWidth, scroll.offsetHeight);
+    layout();
+    // Classic scrollbars take real space from the cross-axis. Size against
+    // the resulting client box before exposing any real secondary overflow.
+    const innerScale = readableFit(scroll.clientWidth, scroll.clientHeight);
+    if (innerScale !== scale) { scale = innerScale; layout(); }
+    return notify();
+  }
+
+  function fit() {
+    mode = 'fit';
+    scale = Math.min(4, Math.max(1, scroll.offsetWidth - 2) / width,
+                    Math.max(1, scroll.offsetHeight - 2) / height);
+    layout();
+    return notify();
+  }
+
+  function reset() {
+    mode = 'reset';
+    scale = 1;
+    layout();
+    return notify();
+  }
+
+  function zoom(factor, at = center()) {
+    const point = graphPoint(at);
+    const next = clamp(scale * factor);
+    if (next === scale) return state();
+    mode = 'manual';
+    scale = next;
+    layout(at, point);
+    return notify();
+  }
+
+  function setOrientation(next) {
+    if (next !== 'vertical' && next !== 'horizontal') return state();
+    if (direction === next && width) return state();
+    direction = next;
+    [width, height] = svg.dataset[direction + 'Size'].split(' ').map(Number);
+    svg.dataset.direction = next;
+    scroll.dataset.primary = next;
+    svg.setAttribute('viewBox', [0, 0, width, height].join(' '));
+    for (const piece of pieces)
+      piece.setAttribute(piece.tagName === 'path' ? 'd' : 'transform', piece.dataset[next]);
+    if (mode === 'fit') return fit();
+    return overview();
+  }
+
+  window.Archify = window.Archify || {};
+  function panSecondary(sign) {
+    const info = secondary();
+    if (!info.overflow || (sign < 0 ? !info.before : !info.after)) return state();
+    if (mode === 'overview') mode = 'manual';
+    if (info.horizontal) scroll.scrollLeft += sign * Math.max(50, scroll.clientWidth * .3);
+    else scroll.scrollTop += sign * Math.max(50, scroll.clientHeight * .3);
+    return notify();
+  }
+  window.Archify.view = {zoomIn: () => zoom(1.2), zoomOut: () => zoom(1 / 1.2), reset, fit, state, setOrientation, panSecondary};
+  setOrientation(direction);
+  new ResizeObserver(() => {
+    if (measuredWidth === scroll.offsetWidth && measuredHeight === scroll.offsetHeight) return;
+    if (mode === 'fit') return fit();
+    if (mode === 'overview') return overview();
+    if (mode === 'reset') return reset();
+    const point = graphPoint({x: measuredWidth / 2, y: measuredHeight / 2});
+    layout(center(), point);
+    notify();
+  }).observe(scroll, {box:'border-box'});
+
+  scroll.addEventListener('scroll', notify, {passive:true});
+  scroll.addEventListener('wheel', e => {
+    const delta = e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? scroll.clientHeight : 1);
+    if (e.ctrlKey || e.metaKey) {
+      if (delta === 0 || !e.cancelable) return;
+      e.preventDefault();
+      zoom(Math.exp(-.002 * delta), {x: e.clientX, y: e.clientY});
+      return;
+    }
+    if (mode === 'overview' && (e.deltaX || delta)) mode = 'manual';
+    // Keep trackpad and touch movement native. A vertical mouse wheel follows
+    // the reading direction in horizontal mode; Shift accesses its other axis.
+    if (direction !== 'horizontal' || e.deltaX || !delta || !e.cancelable) return;
+    if (e.shiftKey && scroll.scrollHeight > scroll.clientHeight + 2) {
+      e.preventDefault();
+      scroll.scrollTop += delta;
+    } else if (!e.shiftKey && scroll.scrollWidth > scroll.clientWidth + 2) {
+      e.preventDefault();
+      scroll.scrollLeft += delta;
+    }
+  }, {passive:false});
+
+  scroll.addEventListener('keydown', e => {
+    if (e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented) return;
+    let action;
+    if (e.key === '+' || e.key === '=') action = window.Archify.view.zoomIn;
+    else if (e.key === '-') action = window.Archify.view.zoomOut;
+    else if (e.key === '0') action = reset;
+    else if (e.key.toLowerCase() === 'f') action = fit;
+    if (action) { e.preventDefault(); action(); }
+    else if (mode === 'overview' && /^(Arrow|Page|Home|End)/.test(e.key)) mode = 'manual';
+  });
+
+  scroll.addEventListener('touchmove', () => {
+    if (mode === 'overview') mode = 'manual';
+  }, {passive:true});
+
+  scroll.addEventListener('pointerdown', e => {
+    // Touch and two-axis trackpad gestures remain native scrolling.
+    if (!e.isPrimary || e.pointerType === 'touch' || e.button !== 0 || !canvas.contains(e.target) ||
+        e.target.closest('[data-node-id]')) return;
+    scroll.focus({preventScroll:true});
+    drag = {id:e.pointerId, x:e.clientX, y:e.clientY, sx:scroll.scrollLeft, sy:scroll.scrollTop};
+    scroll.setPointerCapture(e.pointerId);
+    scroll.classList.add('dragging');
+  });
+  scroll.addEventListener('pointermove', e => {
+    if (drag?.id !== e.pointerId) return;
+    if (mode === 'overview') mode = 'manual';
+    scroll.scrollLeft = drag.sx + drag.x - e.clientX;
+    scroll.scrollTop = drag.sy + drag.y - e.clientY;
+  });
+  function endDrag(e) {
+    if (drag?.id !== e.pointerId) return;
+    drag = null;
+    scroll.classList.remove('dragging');
+  }
+  for (const event of ['pointerup', 'pointercancel', 'lostpointercapture'])
+    scroll.addEventListener(event, endDrag);
+})();
+"""

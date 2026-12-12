@@ -8,32 +8,311 @@ main.panel-hidden>aside{display:none}
 main>aside{min-height:0;min-width:0}
 footer{position:relative;clear:both;white-space:normal;overflow-wrap:anywhere}
 @media(max-width:900px){main{height:auto;min-height:0}main.panel-hidden{grid-template-columns:1fr}}
+[hidden]{display:none!important}
+.agent-key-section{padding:9px 24px;border-bottom:1px solid #293547}
+.agent-key-section>summary{padding:3px 0;color:#b5c6da;font-weight:650}
+.agent-key-section>summary>span{margin-left:6px}
+.agent-key-section[open]>summary{margin-bottom:5px}
+.key-about{margin:2px 0;font-size:12px}
+#agent-key{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(128px,1fr);gap:8px;overflow:auto}
+#agent-key .key-row{margin:3px 0!important}
+#agent-key .meta{margin:3px 0}
+.legend{align-items:center;gap:6px 10px;padding:8px 12px}
+.legend #error:empty{display:none}
+#layout-control,.zoom-tools,.extra-pan{display:inline-flex;align-items:center;gap:5px}
+.extra-pan button{padding:4px 8px;color:#aabbd1}
+.extra-pan button[aria-disabled="true"]{opacity:.48;cursor:default}
+.zoom-tools output{min-width:36px;text-align:center;font-variant-numeric:tabular-nums}
+.legend button,.legend select{white-space:nowrap}
+.diagram-help,.legend-key{color:#aabbd1}
+.rework-key{color:#e8b765}
+iframe{min-height:0}
+@media(max-width:900px){
+  header{gap:10px;padding:12px 14px;flex-wrap:wrap}
+  .agent-key-section{padding:8px 14px}
+  .key-about{display:none}
+  #agent-key{grid-auto-columns:minmax(135px,38%)}
+  iframe{height:clamp(300px,calc(100svh - 455px),500px)}
+  .diagram-help{flex-basis:100%}
+}
+
+#agent-panel{padding-top:0;background:#0c1523}
+.inspector-head{position:sticky;top:0;z-index:1;background:#0c1523;padding:16px 0 12px;border-bottom:1px solid #26364b}
+.inspector-head h2{margin:0;color:#e5effa}
+.inspector-head p{margin:6px 0 0}
+.inspector-head #clear{white-space:nowrap;color:#b9f3e3}
+.inspector-head #clear:disabled{color:#a6b6ca;background:transparent;border-color:#26364b;cursor:default}
+.overview-intro{margin:10px 0 8px}
+.agent-overview{display:block;width:100%;margin:7px 0;padding:9px 11px;text-align:left;background:#111e30;border-color:#2a3d56}
+.agent-overview:hover{background:#1a2b41;border-color:#79acc0}
+.agent-overview .text{margin-top:3px;color:#c4d3e6;max-height:none}
+.agent-overview .status{white-space:nowrap}
+
+/* Original centered cards and visible roster, with room for the graph at 735px. */
+#agent-key{grid-auto-columns:minmax(118px,1fr);gap:7px;scrollbar-width:thin}
+#agent-key .key-row{padding:6px 9px!important;margin:0!important;min-width:0}
+#agent-key strong{display:block;font-size:13px}
+#agent-key small{font-size:11.5px;color:#bfd0de}
+#agent-key .meta{font-size:11.5px;margin:1px 0}
+#agent-key .running small,.agent-overview.running .status{color:#56ebc3}
+#agent-key .failed small,.agent-overview.failed .status,.agent.failed .status{color:#ffadb0}
+#agent-key .waiting small,.agent-overview.waiting .status,.agent.waiting .status{color:#f5c97e}
+.agent-key-section>summary{padding:0;font-size:13px;color:#e1edf9}
+.agent-key-section{padding:7px 18px 10px}
+#agent-panel{background:#0a101d}
+.inspector-head{background:#0a101d;padding:11px 0}
+#step{max-width:100%;min-width:0;flex:1}
+#agent-panel .controls{margin-top:8px}
+#agent-panel label{white-space:nowrap}
+.legend{gap:5px 9px}
+.legend-key{white-space:nowrap}
+@media(min-width:901px){
+  body{height:100vh;height:100dvh;display:grid;grid-template-rows:auto auto minmax(320px,1fr) auto}
+  main{height:auto;min-height:0}
+  .map{min-height:0}
+  header{padding:8px 18px}
+  h1{font-size:19px}
+  footer{font-size:11.5px;padding:5px 18px}
+}
+@media(max-width:900px){
+  #agent-key{grid-auto-columns:minmax(136px,38%)}
+  .agent-key-section{padding:6px 14px}
+}
 </style></head><body>
 <header><div><h1>Agent <span class="muted">/ Live workflow</span></h1><small id="title">Connecting to local activity…</small></div><div><span class="pill">0 model calls for monitoring</span> <span id="connection" role="status">Connecting</span></div></header>
-<section style="padding:12px 24px;border-bottom:1px solid #293547" aria-label="Agent key"><h2>Agent key</h2><p class="muted" style="font-size:12px">Name · model · effort · current status</p><div id="agent-key" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px"></div></section><main><section class="map" aria-label="Workflow diagram"><div class="legend"><span><i class="dot"></i>Running</span><span>◌ Waiting</span><span>✓ Completed</span><span>Click a step to inspect its agents</span><button id="panel-toggle" aria-expanded="true" aria-controls="agent-panel">Hide agents</button><span role="group" aria-label="Diagram zoom" style="display:flex;gap:6px;align-items:center"><button id="zoom-out" aria-label="Zoom out">−</button><output id="zoom-level" aria-live="polite">100%</output><button id="zoom-in" aria-label="Zoom in">+</button><button id="zoom-reset">Fit</button></span><span>Scroll to zoom · drag blank space to pan</span><span id="error" role="alert"></span></div><iframe id="diagram" title="Interactive Agent workflow" src="/diagram?embed=1&theme=dark"></iframe></section>
-<aside id="agent-panel"><div class="topline"><h2 id="selected">All assigned agents</h2><button id="clear">Show all</button></div><p class="muted" style="font-size:12px">Actual local records. Idle work stays idle; no simulated activity.</p><div class="controls"><label for="step">Inspect step</label><select id="step"><option value="">All steps</option></select></div><div id="agents" aria-live="off"></div><div class="help"><strong>Next action</strong><p>Agent-reported intention appears when supplied. Otherwise, the workflow successor is shown as a suggestion, not a prediction.</p><p>Thinking summaries can arrive in batches. A quiet agent may still be working.</p></div></aside></main>
-<footer>Read-only local monitor · checks new records every 2 seconds while visible · makes no model requests · no automatic research or interview execution</footer>
+<details open class="agent-key-section" aria-label="Agent key"><summary>Agent key <span id="key-count" class="muted"></span></summary><div id="agent-key"></div></details>
+<main><section class="map" aria-label="Workflow diagram">
+<div class="legend">
+  <button id="panel-toggle" aria-expanded="true" aria-controls="agent-panel">Hide agents</button>
+  <label id="layout-control" hidden>Flow <select id="flow-direction"><option value="vertical">Top to bottom</option><option value="horizontal">Left to right</option></select></label>
+  <div class="zoom-tools" role="group" aria-label="Diagram zoom"><button id="zoom-out" aria-label="Zoom out">−</button><output id="zoom-level" aria-label="Zoom level">100%</output><button id="zoom-in" aria-label="Zoom in">+</button><button id="zoom-fit">Fit</button><button id="zoom-reset" hidden>Reset</button></div>
+  <div class="extra-pan" id="extra-pan" role="group" aria-label="Secondary chart pan" hidden><button id="pan-before" type="button"></button><button id="pan-after" type="button"></button></div>
+  <span class="diagram-help" id="diagram-controls-help">Scroll to pan · Ctrl + scroll to zoom · drag background to pan</span>
+  <span class="legend-key"><i class="dot"></i>Running · ◷ Waiting · ✓ Completed · <b class="rework-key">↶</b> Rework</span>
+  <span id="error" role="alert"></span>
+</div>
+<iframe id="diagram" title="Interactive Agent workflow" src="/diagram?embed=1&theme=dark"></iframe></section>
+<aside id="agent-panel"><div class="inspector-head"><div class="topline"><h2 id="selected" aria-live="polite">All agents</h2><button id="clear" type="button" aria-controls="agents" disabled>Showing all</button></div><p class="muted" style="font-size:12px">Actual local records. Idle work stays idle; no simulated activity.</p><div class="controls"><label for="step">Inspect step</label><select id="step"><option value="">All steps</option></select></div></div><div id="agents" aria-live="off"></div><div class="help"><strong>Next action</strong><p>Agent-reported intention appears when supplied. Otherwise, the workflow successor is shown as a suggestion, not a prediction.</p><p>Thinking summaries can arrive in batches. A quiet agent may still be working.</p></div></aside></main>
+<footer>Read-only local monitor · Refreshes every 2 seconds while visible · No model calls or workflow execution</footer>
 <script>
-const frame=document.querySelector('#diagram'),list=document.querySelector('#agents'),select=document.querySelector('#step');let state=null,selected='',lastBody='',healthy=true;
+if (matchMedia("(max-width:900px)").matches) document.querySelector(".agent-key-section").open=false;
+const frame=document.querySelector('#diagram'),list=document.querySelector('#agents'),select=document.querySelector('#step');let state=null,selected='',lastBody='',healthy=true,direction='vertical';
 let successors={};
 function element(tag,text,cls){const e=document.createElement(tag);if(text!==undefined)e.textContent=text;if(cls)e.className=cls;return e}
 function title(id){return state?.nodes.find(n=>n.id===id)?.label||id||'Unassigned'}
 const colors=['#61dec0','#e9bb73','#a6b9ff','#e6a0c5','#b8d876','#80cdea'];
 function assigned(id){return state.agents.filter(a=>a.node===id||a.steps?.[id]).map(a=>a.node===id?a:{...a,...a.steps[id],node:id,historical:true})}
-function thinking(a){return a.summary||'No thinking summary reported'}
-function agentKey(){const key=document.querySelector('#agent-key');key.replaceChildren();state.agents.forEach((a,i)=>{const row=element('div',undefined,'key-row');row.style.cssText='border-left:3px solid '+colors[i%colors.length]+';padding:8px 10px;margin:8px 0;background:#101a2a;border-radius:4px';row.append(element('strong',a.name),element('div',a.model+' · '+a.effort,'meta'),element('small',(healthy?a.status:'disconnected')+' · '+title(a.node)));key.append(row)});let plan=document.querySelector('#agent-plan');if(!plan){plan=element('details');plan.id='agent-plan';plan.open=true;key.parentElement.append(plan)}plan.replaceChildren(element('summary','Next run · task roles and fixed models'));for(const role of state.routing||[]){plan.append(element('div',role.name+' — '+role.model+' · '+role.effort,'meta'))}}
-function choose(id){selected=id||'';select.value=selected;render()}
-function zoom(action){const view=frame.contentWindow?.Archify?.view;if(!view)return;if(action==='in')view.zoomIn();else if(action==='out')view.zoomOut();else view.reset();document.querySelector('#zoom-level').textContent=Math.round(view.state().scale*100)+'%'}
-document.querySelector('#zoom-in').onclick=()=>zoom('in');document.querySelector('#zoom-out').onclick=()=>zoom('out');document.querySelector('#zoom-reset').onclick=()=>zoom('reset');
-function decorate(){const doc=frame.contentDocument;if(!doc?.querySelector('svg'))return;if(!doc.querySelector('#live-style')){const css=doc.createElement('style');css.id='live-style';css.textContent='[data-node-id]{cursor:pointer}[data-live="running"]>rect{stroke:#54f3c4!important;stroke-width:3px!important;filter:drop-shadow(0 0 7px #30dba5);animation:livePulse 1.7s ease-in-out infinite}[data-live="completed"]>rect{stroke:#54b491!important;stroke-width:2px!important}[data-live="waiting"]>rect{stroke:#edc46c!important;stroke-dasharray:5 4}[data-live="failed"]>rect{stroke:#f18f8f!important}[data-selected="true"]>rect{stroke-width:4px!important}[data-node-id]:not([data-live="running"]){filter:none!important}@keyframes livePulse{50%{filter:drop-shadow(0 0 13px #30dba5)}}@media(prefers-reduced-motion:reduce){[data-live]>rect{animation:none!important}}';doc.head.append(css);doc.addEventListener('wheel',e=>{if(e.target.closest('.diagram-container')){e.preventDefault();zoom(e.deltaY<0?'in':'out')}},{passive:false});doc.addEventListener('click',e=>{const n=e.target.closest('[data-node-id]');if(n){e.preventDefault();e.stopImmediatePropagation();choose(n.dataset.nodeId)}},true);doc.querySelectorAll('[data-node-id]').forEach(n=>{n.setAttribute('tabindex','0');n.setAttribute('role','button');n.addEventListener('click',()=>choose(n.dataset.nodeId));n.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();choose(n.dataset.nodeId)}})})}
-doc.querySelectorAll('[data-node-id]').forEach(n=>{const agents=state?assigned(n.dataset.nodeId):[];n.dataset.live=healthy?(['running','failed','waiting','stopped','completed'].find(s=>agents.some(a=>a.status===s))||'idle'):'unknown';n.dataset.selected=String(n.dataset.nodeId===selected);n.setAttribute('aria-label',`${title(n.dataset.nodeId)}: ${n.dataset.live}`);annotateNode(n,agents)})}
-function annotateNode(n,agents){if(n.tagName.toLowerCase()!=='g'||!n.id?.startsWith('node-'))return;const rect=n.querySelector('rect');if(!rect)return;const doc=n.ownerDocument,ns='http://www.w3.org/2000/svg';let layer=n.querySelector('.live-agent-label');if(!layer){layer=doc.createElementNS(ns,'g');layer.setAttribute('class','live-agent-label');n.append(layer)}layer.replaceChildren();const x=Number(rect.getAttribute('x')),y=Number(rect.getAttribute('y')),w=Number(rect.getAttribute('width')),h=Number(rect.getAttribute('height'));const name=agents.map(a=>a.name).join(', ')||'Unassigned';const summary=agents.map(a=>(a.name)+': '+thinking(a)).join(' | ')||'No agent assigned';const color=agents.length?colors[Math.max(0,state.agents.findIndex(a=>a.id===agents[0].id))%colors.length]:'#8b9bb2';const add=(text,dy,size)=>{const t=doc.createElementNS(ns,'text');t.setAttribute('x',x+w/2);t.setAttribute('y',y+dy);t.setAttribute('text-anchor','middle');t.setAttribute('font-size',size);t.setAttribute('fill',color);t.setAttribute('font-family','system-ui,sans-serif');t.textContent=text;layer.append(t)};add(name.length>25?name.slice(0,24)+'…':name,w>200?18:12,w>200?10:7);const short=agents.length?thinking(agents[0]).replaceAll('**',''):'No agent assigned';add(short.length>33?short.slice(0,32)+'…':short,h-8,w>200?10:6);n.querySelectorAll('text[data-detail="context"]').forEach(t=>t.style.display='none');const tip=n.querySelector('title');const titleText=n.querySelector('text[data-node-label]');if(titleText){titleText.setAttribute('y',y+(w>200?48:29));titleText.setAttribute('font-size',Math.min(w>200?16:11,(w-14)/Math.max(1,title(n.dataset.nodeId).length)*1.7));}if(tip)tip.textContent=title(n.dataset.nodeId)+'\n'+name+'\n'+summary;}
-function render(){if(!state)return;agentKey();document.querySelector('#selected').textContent=selected?title(selected):'All assigned agents';list.replaceChildren();const agents=selected?assigned(selected):state.agents;if(!agents.length)list.append(element('p',selected?'No agent is assigned to this step yet.':'No agent records found.','empty'));
+const panel=document.querySelector('#agent-panel'), clearInspector=document.querySelector('#clear');
+const activityLine=a=>String(a?.current||'').replace(/\s+/g,' ').trim();
+const activityOf=(a,status=a?.status)=>activityLine(a)||({completed:'Completed. No activity reported.',waiting:'Waiting. No activity reported.',failed:'Failed. No details reported.',stopped:'Stopped. No details reported.'}[status]||'No activity reported yet.');
+function currentAgents(id){
+  const order=['running','failed','waiting','stopped','completed','idle'];
+  const rank=a=>{const position=order.indexOf(a.status);return position<0?order.length:position;};
+  return assigned(id).sort((a,b)=>Number(!!a.historical)-Number(!!b.historical)||rank(a)-rank(b));
+}
+function agentKey(){document.querySelector('#key-count').textContent='('+state.agents.length+')';const key=document.querySelector('#agent-key');key.replaceChildren();state.agents.forEach((a,i)=>{const row=element('div',undefined,'key-row '+(healthy?a.status:'unknown'));row.title=title(a.node);row.style.cssText='border-left:3px solid '+colors[i%colors.length]+';padding:8px 10px;margin:8px 0;background:#101a2a;border-radius:4px';row.append(element('strong',a.name),element('div',a.model+' · '+a.effort,'meta'),element('small',healthy?(stateLabels[a.status]?.[0]||a.status):'Stale'));key.append(row)});let plan=document.querySelector('#agent-plan');if(!plan){plan=element('details');plan.id='agent-plan';plan.open=true;key.parentElement.append(plan)}plan.hidden=!state.routing?.length;plan.replaceChildren(element('summary','Next run · task roles and fixed models'));for(const role of state.routing||[]){plan.append(element('div',role.name+' — '+role.model+' · '+role.effort,'meta'))}}
+function choose(id){selected=id||'';select.value=selected;render();panel.scrollTop=0;}
+const flowControl=document.querySelector('#flow-direction'),zoomLevel=document.querySelector('#zoom-level');
+const view=()=>frame.contentWindow?.Archify?.view;
+const extraPan=document.querySelector('#extra-pan'),panBefore=document.querySelector('#pan-before'),panAfter=document.querySelector('#pan-after');
+function showZoom(){
+  const camera=view();
+  const state=camera?.state();
+  if(!state)return;
+  const value=Math.round(state.scale*100)+'%';
+  if(zoomLevel.value!==value)zoomLevel.value=value;
+  const extra=state.secondary;
+  const hidden=!extra?.overflow;
+  if(extraPan.hidden!==hidden)extraPan.hidden=hidden;
+  if(!extra?.overflow)return;
+  const axis=extra.horizontal?['←','→','left','right']:['↑','↓','up','down'];
+  for(const [button,index,canPan] of [[panBefore,0,extra.before],[panAfter,1,extra.after]]){
+    if(button.textContent!==axis[index]){
+      button.textContent=axis[index];
+      button.setAttribute('aria-label','Pan chart '+axis[index+2]);
+    }
+    button.setAttribute('aria-disabled',String(!canPan));
+  }
+}
+panBefore.onclick=()=>view()?.panSecondary?.(-1);
+panAfter.onclick=()=>view()?.panSecondary?.(1);
+for(const [id,method] of [['zoom-in','zoomIn'],['zoom-out','zoomOut'],['zoom-fit','fit'],['zoom-reset','reset']]){
+  document.getElementById(id).onclick=()=>{const camera=view();if(!camera)return;(camera[method]||camera.reset)();showZoom()};
+}
+flowControl.onchange=()=>{direction=flowControl.value;view()?.setOrientation?.(direction)};
+function decorate(){
+  const doc=frame.contentDocument;
+  if(!doc?.querySelector('svg'))return;
+  if(!doc.querySelector('#live-style')){
+    const camera=view(), modern=!!camera?.setOrientation;
+    document.querySelector('#layout-control').hidden=!modern;
+    document.querySelector('#zoom-reset').hidden=!modern;
+    document.querySelector('#diagram-controls-help').textContent=modern
+      ? 'Scroll to pan · Shift + scroll across · Ctrl + scroll to zoom'
+      : 'Ctrl + scroll to zoom · drag background to pan';
+    camera?.setOrientation?.(direction);
+    frame.contentWindow.addEventListener('workflow-camera-change',showZoom);
+    showZoom();
+    const css=doc.createElement('style');
+    css.id='live-style';
+    css.textContent=String.raw`
+      [data-node-id]{cursor:pointer}
+      [data-node-id]>rect{fill:#142033;stroke:#627790;stroke-width:1.7}
+      [data-node-id]:hover>rect{fill:#1b2c43}
+      [data-live="running"]>rect{stroke:#54f3c4;stroke-width:2.8;filter:drop-shadow(0 0 7px #30dba5ab)}
+      [data-live="completed"]>rect{stroke:#54b491;stroke-width:1.9}
+      [data-live="waiting"]>rect{stroke:#edc46c;stroke-dasharray:5 4;stroke-width:2}
+      [data-live="failed"]>rect{stroke:#f18f8f;stroke-width:2}
+      [data-selected="true"]>rect{stroke:#b9e5ff!important;stroke-width:3!important;fill:#1d334f}
+      .node-role{font:600 12px system-ui,sans-serif;letter-spacing:.1px}
+      .node-status{font:600 11.5px system-ui,sans-serif}
+      .node-task{font:700 15.5px system-ui,sans-serif;fill:#edf4ff}
+      .node-activity{font:13px system-ui,sans-serif;fill:#cfdeee}
+      .live-agent-label{pointer-events:none}
+      .edge[data-related="true"]{stroke:#82d7e7;stroke-width:2.3;opacity:1}
+      .edge.rework[data-related="true"]{stroke:#ffd18a}
+      svg[data-step-selected="true"] .edge[data-related="false"]{opacity:.42}
+    `;
+    doc.head.append(css);
+    if(!modern)doc.addEventListener('wheel',e=>{
+      if((e.ctrlKey||e.metaKey)&&e.deltaY&&e.target.closest('.diagram-container')){
+        e.preventDefault();(e.deltaY<0?camera?.zoomIn:camera?.zoomOut)?.();showZoom();
+      }
+    },{passive:false});
+    doc.addEventListener('click',e=>{
+      const node=e.target.closest('[data-node-id]');
+      if(node){e.preventDefault();e.stopImmediatePropagation();choose(node.dataset.nodeId)}
+    },true);
+    doc.querySelectorAll('[data-node-id]').forEach(node=>{
+      node.setAttribute('tabindex','0');
+      node.setAttribute('role','button');
+      node.addEventListener('keydown',e=>{
+        if(e.key==='Enter'||e.key===' '){e.preventDefault();choose(node.dataset.nodeId)}
+      });
+    });
+  }
+  const svg=doc.querySelector('svg');
+  svg.dataset.stepSelected=String(!!selected);
+  doc.querySelectorAll('path.edge[data-from]').forEach(path=>{
+    const related=!!selected&&(path.dataset.from===selected||path.dataset.to===selected);
+    path.dataset.related=String(related);
+    const marker=path.classList.contains('rework')?'rework':related?'focus':'dependency';
+    path.setAttribute('marker-end','url(#'+marker+'-arrow)');
+  });
+  doc.querySelectorAll('[data-node-id]').forEach(n=>{
+    const agents=state?currentAgents(n.dataset.nodeId):[];
+    n.dataset.live=healthy?(agents[0]?.status||'idle'):'unknown';
+    n.dataset.selected=String(n.dataset.nodeId===selected);
+    n.setAttribute('aria-pressed',n.dataset.selected);
+    annotateNode(n,agents);
+  });
+}
+const measure=document.createElement('canvas').getContext('2d');
+function fitLines(value,width,size,maxLines=1,weight=400){
+  const lines=[];let line='';
+  measure.font=weight+' '+size+'px system-ui, sans-serif';
+  const fits=text=>measure.measureText(text).width<=width;
+  const truncate=(text,ellipsis='\u2026')=>{
+    const letters=Array.from(text);
+    while(letters.length&&!fits(letters.join('')+ellipsis))letters.pop();
+    return letters.join('').trimEnd()+ellipsis;
+  };
+  if(maxLines===2&&!fits(value)){
+    const words=value.split(/\s+/);
+    let best=null,score=Infinity;
+    for(let i=1;i<words.length;i++){
+      const a=words.slice(0,i).join(' '),b=words.slice(i).join(' ');
+      if(!fits(a)||!fits(b))continue;
+      const cost=Math.abs(measure.measureText(a).width-measure.measureText(b).width);
+      if(cost<score){score=cost;best=[a,b];}
+    }
+    if(best)return best;
+  }
+  for(const word of value.split(/\s+/)){
+    if(!word)continue;
+    const next=line?line+' '+word:word;
+    if(fits(next)){line=next;continue;}
+    if(lines.length===maxLines-1)return [...lines,truncate(next)];
+    if(line)lines.push(line);
+    line=fits(word)?word:truncate(word);
+  }
+  if(line)lines.push(line);
+  return lines;
+}
+const stateLabels={running:['Running','#74efca'],completed:['Done','#92d8bd'],waiting:['Waiting','#f0cb86'],failed:['Failed','#ffaeb6'],stopped:['Stopped','#c5b3df'],idle:['Idle','#a9bad0'],unknown:['Stale','#f0cb86']};
+function annotateNode(n,agents){
+  if(n.tagName.toLowerCase()!=='g'||!n.id?.startsWith('node-'))return;
+  const rect=n.querySelector('rect');if(!rect)return;
+  const doc=n.ownerDocument,ns='http://www.w3.org/2000/svg';
+  let layer=n.querySelector('.live-agent-label');
+  if(!layer){layer=doc.createElementNS(ns,'g');layer.setAttribute('class','live-agent-label');n.append(layer);}
+  layer.replaceChildren();
+  const x=Number(rect.getAttribute('x')),y=Number(rect.getAttribute('y')),w=Number(rect.getAttribute('width')),h=Number(rect.getAttribute('height'));
+  const lead=agents[0], count=agents.length-1;
+  const name=lead?(lead.name+(count?' +'+count:'')):'Unassigned';
+  const step=title(n.dataset.nodeId), line=lead?activityOf(lead):'No agent assigned.';
+  const [label,statusColor]=stateLabels[n.dataset.live]||stateLabels.idle;
+  const color=lead?colors[Math.max(0,state.agents.findIndex(a=>a.id===lead.id))%colors.length]:'#a9bad0';
+  const add=(values,offset,dy,cls,fill=null,right=false)=>{
+    const t=doc.createElementNS(ns,'text');
+    t.setAttribute('class',cls);t.setAttribute('x',x+offset);t.setAttribute('y',y+dy);
+    if(typeof fill==='string')t.setAttribute('fill',fill);
+    t.setAttribute('text-anchor',right?'end':'middle');
+    values.forEach((v,i)=>{
+      const span=doc.createElementNS(ns,'tspan');span.setAttribute('x',x+offset);
+      if(i)span.setAttribute('dy',15);
+      span.textContent=i?' '+v:v;t.append(span);
+    });
+    layer.append(t);
+  };
+  const role=fitLines(name,w-100,12,1,600)[0]||'Unassigned';
+  add([role],w/2,20,'node-role',color);
+  const roleEl=layer.lastElementChild;
+  const stateSpan=doc.createElementNS(ns,'tspan');
+  stateSpan.setAttribute('class','node-status');
+  stateSpan.setAttribute('fill',statusColor);
+  stateSpan.textContent='  ·  '+label;
+  roleEl.append(stateSpan);
+  n.querySelectorAll('text[data-node-label],text[data-detail="context"]').forEach(t=>t.style.display='none');
+  add(fitLines(step,w-28,15.5,1,700),w/2,43,'node-task');
+  const content=fitLines(line,w-30,13,2);
+  add(content,w/2,content.length>1?65:72,'node-activity');
+  const details=agents.map(a=>a.name+': '+activityOf(a)).join(' | ')||line;
+  const tip=n.querySelector('title');
+  if(tip)tip.textContent=step+'\n'+label+'\n'+details;
+  n.setAttribute('aria-label',step+'. '+label+'. '+details);
+}
+function render(){
+  if(!state)return;
+  agentKey();
+  document.querySelector('#selected').textContent=selected?title(selected):'All agents ('+state.agents.length+')';
+  clearInspector.disabled=!selected;
+  clearInspector.textContent=selected?'Show all':'Showing all';
+  list.replaceChildren();
+  const agents=selected?currentAgents(selected):state.agents;
+  if(!agents.length)list.append(element('p',selected?'No agent is assigned to this step yet.':'No agent records found.','empty'));
+  if(!selected){
+    if(agents.length)list.append(element('p','Select an agent to inspect its current step.','muted overview-intro'));
+    for(const a of agents){
+      const row=element(a.node?'button':'div',undefined,'agent-overview '+(healthy?a.status:''));
+      const topline=element('span',undefined,'topline');
+      const badge=stateLabels[a.status]?.[0]||a.status;
+      topline.append(element('strong',a.name),element('span',healthy?badge:'Stale','status'));
+      row.append(topline,element('div',activityOf(a),'text'));
+      if(a.node){row.type='button';row.dataset.overviewNode=a.node;
+        row.setAttribute('aria-label',a.name+'. Inspect '+title(a.node)+'. '+activityOf(a));
+        row.addEventListener('click',()=>{choose(a.node);select.focus({preventScroll:true});});
+      }
+      list.append(row);
+    }
+    decorate();
+    return;
+  }
 for(const a of agents){const card=element('article',undefined,'agent '+(healthy?a.status:'')),top=element('div',undefined,'topline');top.append(element('strong',a.name),element('span',healthy?a.status:'connection lost','status'));card.append(top,element('div',`${a.model} · effort: ${a.effort}`,'meta'),element('div',`${title(a.node)} · ${a.historical?'Recorded at this step':a.mapping}`,'muted'));
 card.append(element('h3','Current activity'),element('div',a.current||'No progress update reported.','text'));card.append(element('h3','Thinking summary'),element('div',a.summary||'No readable summary available for this turn.','text summary'));
 const next=a.next||(successors[a.node]?title(successors[a.node]):'Not reported');card.append(element('h3','Next action'),element('div',next,'text next'),element('small',a.next?a.nextSource:(successors[a.node]?'Workflow suggestion · not an agent commitment':'Not reported')));
 if(a.updated)card.append(element('p','Last activity: '+new Date(a.updated).toLocaleString(),'meta'));if(a.error)card.append(element('p','Record unavailable: '+a.error));const details=element('details'),sum=element('summary','Recent updates & tool names');details.append(sum);for(const ev of [...a.activity].reverse()){const box=element('div',undefined,'event');box.append(element('strong',ev.kind+' · '+new Date(ev.at).toLocaleTimeString()),element('div',ev.text));details.append(box)}card.append(details);list.append(card)}decorate()}
-async function poll(){if(document.hidden)return;try{const r=await fetch('/api/state');if(!r.ok)throw Error('HTTP '+r.status);const body=await r.text(),wasHealthy=healthy;healthy=true;document.querySelector('#connection').textContent='● Connected';const value=JSON.parse(body);document.querySelector('#error').textContent=value.error||'';if(value.error){healthy=false;document.querySelector('#connection').textContent='Read error';render();return}if(body!==lastBody||!wasHealthy){const revised=state&&state.revision!==value.revision;state=value;lastBody=body;if(revised){select.replaceChildren(element('option','All steps'));select.options[0].value='';selected='';frame.src=frame.src.split('&revision=')[0]+'&revision='+state.revision;}if(state.edges){successors={};for(const edge of state.edges){if(!edge.rework&&!edge.role&&!successors[edge.from])successors[edge.from]=edge.to}}document.querySelector('#title').textContent=state.title+' · '+state.agents.length+' agents';if(select.options.length===1)for(const n of state.nodes){const option=element('option',n.label);option.value=n.id;select.append(option)}render()}}catch(e){healthy=false;document.querySelector('#connection').textContent='Disconnected';document.querySelector('#error').textContent='Monitor unavailable; displayed records may be stale.';render()}}
+async function poll(){if(document.hidden)return;try{const r=await fetch('/api/state');if(!r.ok)throw Error('HTTP '+r.status);const body=await r.text(),wasHealthy=healthy;healthy=true;document.querySelector('#connection').textContent='● Connected';const value=JSON.parse(body);document.querySelector('#error').textContent=value.error||'';if(value.error){healthy=false;document.querySelector('#connection').textContent='Read error';render();return}if(body!==lastBody||!wasHealthy){const revised=state&&state.revision!==value.revision;state=value;lastBody=body;if(revised){select.replaceChildren(element('option','All steps'));select.options[0].value='';if(!state.nodes.some(n=>n.id===selected))selected='';frame.src=frame.src.split('&revision=')[0]+'&revision='+state.revision;}if(state.edges){successors={};for(const edge of state.edges){if(!edge.rework&&!edge.role&&!successors[edge.from])successors[edge.from]=edge.to}}document.querySelector('#title').textContent=state.title+' · '+state.agents.length+' agents';if(select.options.length===1)for(const n of state.nodes){const option=element('option',n.label);option.value=n.id;select.append(option)}select.value=selected;render()}}catch(e){healthy=false;document.querySelector('#connection').textContent='Disconnected';document.querySelector('#error').textContent='Monitor unavailable; displayed records may be stale.';render()}}
 const panelToggle=document.querySelector('#panel-toggle');panelToggle.onclick=()=>{const hidden=document.querySelector('main').classList.toggle('panel-hidden');panelToggle.setAttribute('aria-expanded',String(!hidden));panelToggle.textContent=hidden?'Show agents':'Hide agents';};
-select.addEventListener('change',()=>choose(select.value));document.querySelector('#clear').onclick=()=>choose('');frame.onload=decorate;document.addEventListener('visibilitychange',()=>{if(!document.hidden)poll()});poll();setInterval(poll,2000);
+select.addEventListener('change',()=>choose(select.value));clearInspector.onclick=()=>{choose('');select.focus({preventScroll:true});};frame.onload=decorate;document.addEventListener('visibilitychange',()=>{if(!document.hidden)poll()});poll();setInterval(poll,2000);
 </script></body></html>
