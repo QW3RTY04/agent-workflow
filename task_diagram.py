@@ -139,7 +139,7 @@ def _path(source, target, vertical, rail=None, start_offset=0, end_offset=0, gap
     return f"M {sx} {sy} C {bend} {sy}, {bend} {ty}, {tx} {ty}"
 
 
-def _rounded(points):
+def _rounded(points, radius=12):
     """Give orthogonal return rails small rounded bends."""
     def nearer(here, other, radius):
         dx, dy = other[0] - here[0], other[1] - here[1]
@@ -149,7 +149,7 @@ def _rounded(points):
 
     path = [f"M {points[0][0]} {points[0][1]}"]
     for before, point, after in zip(points, points[1:], points[2:]):
-        incoming, outgoing = nearer(point, before, 7), nearer(point, after, 7)
+        incoming, outgoing = nearer(point, before, radius), nearer(point, after, radius)
         path.append(f"L {incoming[0]} {incoming[1]} Q {point[0]} {point[1]} {outgoing[0]} {outgoing[1]}")
     path.append(f"L {points[-1][0]} {points[-1][1]}")
     return " ".join(path)
@@ -160,16 +160,72 @@ def _port_offsets(edges, positions, vertical):
     sources, targets = defaultdict(list), defaultdict(list)
     axis = 0 if vertical else 1
     for i, edge in enumerate(edges):
+        if edge.get("rework"):
+            continue  # Returns use a separate port and never bias forward connectors.
         sources[edge["from"]].append((positions[edge["to"]][axis], i))
         targets[edge["to"]].append((positions[edge["from"]][axis], i))
     out, enter = {}, {}
     for groups, result in ((sources, out), (targets, enter)):
         for neighbors in groups.values():
             count = len(neighbors)
-            spread = min(15, ((NODE_WIDTH if vertical else NODE_HEIGHT) - 40) / max(1, count - 1))
+            spread = min(80 if vertical else 44, (NODE_WIDTH - 56 if vertical else NODE_HEIGHT - 36) / max(1, count - 1))
             for n, (_, i) in enumerate(sorted(neighbors)):
                 result[i] = (n - (count - 1) / 2) * spread
     return out, enter
+
+
+def _route(edge, index, positions, vertical, start, end, rail):
+    """Route across/along coordinates so turning the page also turns the ports."""
+    a, b = edge["from"], edge["to"]
+    breadth, depth = (NODE_WIDTH, NODE_HEIGHT) if vertical else (NODE_HEIGHT, NODE_WIDTH)
+    gap = 55 if vertical else 76
+    boxes = {k: (x, y) if vertical else (y, x) for k, (x, y) in positions.items()}
+    ca, da = boxes[a]
+    cb, db = boxes[b]
+    a_mid, b_mid = ca + breadth / 2, cb + breadth / 2
+    def path(points, radius=14):
+        return _rounded(points if vertical else [(y, x) for x, y in points], radius)
+
+    if edge.get("rework") and db < da:
+        # Drop into an empty inter-column gutter between the two fan-in ports.
+        # A return comes back into the trailing face, not across the input.
+        between = [(c, d) for c, d in boxes.values() if db < d < da]
+        corridor = all(a_mid < c-12 or a_mid > c+breadth+12 for c, _ in between)
+        if between and corridor and abs(a_mid - b_mid) <= breadth / 2 + 24:
+            shoulder = db + depth + round(gap * .74)
+            return path([(a_mid, da), (a_mid, shoulder), (b_mid, shoulder),
+                         (b_mid, db + depth + 5)], 13)
+
+        # When both cards face the same outside margin, use their side faces.
+        left = rail < min(ca, cb)
+        if all((c >= (ca if d == da else cb) if left else c <= (ca if d == da else cb))
+               for c, d in boxes.values() if d in (da, db)):
+            side = 0 if left else breadth
+            return path([(ca + side, da + depth / 2), (rail, da + depth / 2),
+                         (rail, db + depth / 2), (cb + side + (-5 if left else 5), db + depth / 2)], 18)
+
+    if rail is not None:
+        return _path(positions[a], positions[b], vertical, rail, start.get(index,0), end.get(index,0), 5)
+    u, v = a_mid + start[index], b_mid + end[index]
+    f, t = da + depth, db - 5
+    if a_mid == b_mid:
+        if not start[index]:
+            u = v
+        elif not end[index]:
+            v = u
+    if u == v:
+        return path([(u,f), (v,t)])
+    # Outer fan branches turn first; the inward ones turn below them. This
+    # avoids long, nearly parallel curves that appear to join at each end.
+    pitch = breadth + (40 if vertical else 38)
+    displacement = abs(a_mid - b_mid)
+    fraction = .47
+    if displacement > 1.1 * pitch:
+        fraction = .33 if abs(start[index]) >= abs(end[index]) else .67
+    elif displacement <= .6 * pitch:
+        fraction = .64 if abs(start[index]) > abs(end[index]) else .36
+    shoulder = round(f + (t - f) * fraction, 2)
+    return path([(u, f), (u, shoulder), (v, shoulder), (v, t)], 16)
 
 
 def render(spec):
@@ -189,12 +245,12 @@ def render(spec):
     for index, edge in enumerate(edges):
         fr, to = edge["from"], edge["to"]
         rework = edge.get("rework", False)
-        offset = 16 + (index % 5) * 5
+        offset = 12 + (index % 4) * 3
         long = ranks[to] - ranks[fr] > 1
         left = (vertical[fr][0] + vertical[to][0] + NODE_WIDTH) / 2 <= vw / 2
         v_rail, h_rail = ((offset, offset) if left else (vw - offset, hh - offset)) if (rework or long) else (None, None)
-        v_path = _path(vertical[fr], vertical[to], True, v_rail, v_start[index], v_end[index], 5)
-        h_path = _path(horizontal[fr], horizontal[to], False, h_rail, h_start[index], h_end[index], 5)
+        v_path = _route(edge, index, vertical, True, v_start, v_end, v_rail)
+        h_path = _route(edge, index, horizontal, False, h_start, h_end, h_rail)
         kind = "rework" if rework else "dependency"
         parts.append(f'<path d="{v_path}" data-horizontal="{h_path}" data-vertical="{v_path}" '
                      f'data-from="{e(fr)}" data-to="{e(to)}" class="edge {kind}" marker-end="url(#{kind}-arrow)"/>')
@@ -221,9 +277,9 @@ def render(spec):
     svg = f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {vw} {vh}" role="group" aria-label="{title}"
                data-vertical-size="{vw} {vh}" data-horizontal-size="{hw} {hh}">
 <defs>
-<marker id="dependency-arrow" markerUnits="userSpaceOnUse" viewBox="0 0 8 8" markerWidth="8" markerHeight="8" refX="8" refY="4" orient="auto"><path d="M0 0.5 L8 4 L0 7.5 Z" fill="#849eb8"/></marker>
-<marker id="focus-arrow" markerUnits="userSpaceOnUse" viewBox="0 0 8 8" markerWidth="8" markerHeight="8" refX="8" refY="4" orient="auto"><path d="M0 0.5 L8 4 L0 7.5 Z" fill="#82d7e7"/></marker>
-<marker id="rework-arrow" markerUnits="userSpaceOnUse" viewBox="0 0 8 8" markerWidth="8" markerHeight="8" refX="8" refY="4" orient="auto"><path d="M0 0.5 L8 4 L0 7.5 Z" fill="#dda962"/></marker>
+<marker id="dependency-arrow" markerUnits="userSpaceOnUse" viewBox="0 0 8 8" markerWidth="8" markerHeight="8" refX="8" refY="4" orient="auto"><path d="M0 0 L8 4 L0 8 L1.9 4 Z" fill="#849eb8"/></marker>
+<marker id="focus-arrow" markerUnits="userSpaceOnUse" viewBox="0 0 8 8" markerWidth="8" markerHeight="8" refX="8" refY="4" orient="auto"><path d="M0 0 L8 4 L0 8 L1.9 4 Z" fill="#82d7e7"/></marker>
+<marker id="rework-arrow" markerUnits="userSpaceOnUse" viewBox="0 0 8 8" markerWidth="8" markerHeight="8" refX="8" refY="4" orient="auto"><path d="M0 0 L8 4 L0 8 L1.9 4 Z" fill="#dda962"/></marker>
 <clipPath id="node-copy"><rect x="12" y="4" width="{NODE_WIDTH - 24}" height="{NODE_HEIGHT - 8}" rx="4"/></clipPath>
 </defs>
 <g id="viewport">{''.join(parts)}</g></svg>'''
@@ -246,7 +302,7 @@ body{margin:0}
 .diagram-container:focus-visible{outline:2px solid #4de0bb}
 .canvas{position:relative;overflow:hidden;background:radial-gradient(circle at 1px 1px,#22344b .85px,transparent 1.4px) 0 0 / 24px 24px}
 .canvas svg{position:absolute;display:block;user-select:none}
-.edge{fill:none;stroke:#7693ae;stroke-width:1.65;stroke-linejoin:round;stroke-linecap:round;pointer-events:none}
+.edge{fill:none;stroke:#809ab7;stroke-width:1.7;stroke-linejoin:round;stroke-linecap:round;pointer-events:none}
 .edge.rework{stroke:#dda962;stroke-width:1.6;stroke-dasharray:5 5}
 [data-node-id]>rect{fill:#142033;stroke:#647a97;stroke-width:2}
 [data-node-id]>text,[data-node-id]>.live-agent-label{clip-path:url(#node-copy)}
