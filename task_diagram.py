@@ -9,6 +9,7 @@ import re
 MAX_NODES = 60
 NODE_WIDTH = 240
 NODE_HEIGHT = 96
+DEPTH_GAP = {True: 55, False: 62}
 
 
 def validate(spec):
@@ -101,19 +102,20 @@ def _layers(nodes, edges):
 
 
 def _layout(layers, vertical):
-    pad = 40
+    # A compact start inset preserves the visible working rows on a short display.
+    pad_x, pad_y = (40, 20) if vertical else (20, 40)
     count = max(map(len, layers.values()))
     ranks = len(layers)
     cols, rows = (count, ranks) if vertical else (ranks, count)
-    x_gap, y_gap = (40, 55) if vertical else (76, 38)
-    width = pad * 2 + cols * NODE_WIDTH + (cols - 1) * x_gap
-    height = pad * 2 + rows * NODE_HEIGHT + (rows - 1) * y_gap
+    x_gap, y_gap = (40, DEPTH_GAP[True]) if vertical else (DEPTH_GAP[False], 38)
+    width = pad_x * 2 + cols * NODE_WIDTH + (cols - 1) * x_gap
+    height = pad_y * 2 + rows * NODE_HEIGHT + (rows - 1) * y_gap
     positions = {}
     for rank, layer in layers.items():
         outer = (count - len(layer)) / 2
         for slot, node_id in enumerate(layer):
             col, row = (slot + outer, rank) if vertical else (rank, slot + outer)
-            positions[node_id] = (pad + col * (NODE_WIDTH + x_gap), pad + row * (NODE_HEIGHT + y_gap))
+            positions[node_id] = (pad_x + col * (NODE_WIDTH + x_gap), pad_y + row * (NODE_HEIGHT + y_gap))
     return width, height, positions
 
 
@@ -178,7 +180,7 @@ def _route(edge, index, positions, vertical, start, end, rail):
     """Route across/along coordinates so turning the page also turns the ports."""
     a, b = edge["from"], edge["to"]
     breadth, depth = (NODE_WIDTH, NODE_HEIGHT) if vertical else (NODE_HEIGHT, NODE_WIDTH)
-    gap = 55 if vertical else 76
+    gap = DEPTH_GAP[vertical]
     boxes = {k: (x, y) if vertical else (y, x) for k, (x, y) in positions.items()}
     ca, da = boxes[a]
     cb, db = boxes[b]
@@ -306,7 +308,7 @@ body{margin:0}
 .edge.rework{stroke:#dda962;stroke-width:1.6;stroke-dasharray:5 5}
 [data-node-id]>rect{fill:#142033;stroke:#647a97;stroke-width:2}
 [data-node-id]>text,[data-node-id]>.live-agent-label{clip-path:url(#node-copy)}
-[data-node-id]:focus-visible{outline:none}
+[data-node-id]:focus{outline:none}
 [data-node-id]:focus-visible>rect{stroke:#4de0bb!important;stroke-width:4px!important}
 .dragging,.dragging [data-node-id]{cursor:grabbing!important}
 """
