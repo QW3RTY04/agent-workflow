@@ -55,6 +55,12 @@ python workflow_control.py create --session ROOT_ID --task TASK_ID --spec exampl
 
 A pinned direct-child supervisor can be supplied with `--supervisor CHILD_ID`. Creation validates existing metadata; it does not create the supervisor. The assistant starts workers separately and records assignments with the `assign` subcommand. Each task gets a distinct loopback URL at port 8768. Use native controls to stop agents; closing the view does not stop work.
 
+## Viewer controls
+
+Use the agent roster or a step card to open the inspector. **Show all** clears the selection without resetting the chart; Escape also clears a selection when a step has keyboard focus. Historical steps show their own recorded activity, and a disconnected view marks its last reports as stale. An agent's reported next action is separate from the next step drawn in the graph.
+
+Switch between top-to-bottom and left-to-right layouts. **Fit** shows the whole graph; use zoom, scroll or drag to inspect a smaller area. Rework arrows are dashed. At narrow widths the roster can be expanded when needed. These visual controls do not start tasks, grant permissions, or make model calls.
+
 ## Files
 
 - `hook/router.py` and `hook/state.py`: bounded startup routing and decision ledger.
